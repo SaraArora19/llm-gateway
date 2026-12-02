@@ -33,9 +33,14 @@ async def _http_error(_req, exc: HTTPException):
     return JSONResponse(status_code=exc.status_code, content={"error": detail}, headers=exc.headers)
 
 
-@app.get("/healthz")
-async def healthz():
-    return {"ok": True}
+@app.get("/health")
+async def health():
+    """Liveness + DB reachability (Render's health check). 503 if Postgres is unreachable."""
+    try:
+        await asyncio.wait_for(db.pool().fetchval("SELECT 1"), timeout=2)
+    except Exception:
+        return JSONResponse({"status": "degraded", "db": "unreachable"}, status_code=503)
+    return {"status": "ok", "db": "ok"}
 
 
 class CreateKey(BaseModel):
