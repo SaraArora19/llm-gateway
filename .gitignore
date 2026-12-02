@@ -1,0 +1,14 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# assignment brief (not part of the deliverable)
+*.pdf
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
