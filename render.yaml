@@ -1,0 +1,21 @@
+# Render Blueprint. Secrets are declared with sync: false, so Render asks for
+# them in the dashboard on first deploy; they never live in this repo.
+services:
+  - type: web
+    name: llm-gateway
+    runtime: docker
+    plan: free
+    region: ohio            # same AWS region as the Neon database (us-east-2)
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL   # Neon *pooled* connection string
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: DEFAULT_MODEL
+        value: openai/gpt-oss-20b
+      - key: DEFAULT_MAX_TOKENS
+        value: "512"
