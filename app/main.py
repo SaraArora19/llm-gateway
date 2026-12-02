@@ -127,8 +127,11 @@ async def chat_completions(body: dict = Body(...), key=Depends(auth.require_virt
     charged, tokens_in, tokens_out = 0, 0, 0
     status, http_status, provider = "error", 500, None
     try:
-        data = await providers.groq_chat(http, payload)
-        provider = "groq"
+        data, provider = await providers.complete(http, payload)
+        if provider == "mock":
+            # Mock answers are free: leave charged/tokens at 0 so the whole reservation is released.
+            status, http_status = "mock_fallback", 200
+            return JSONResponse(data, headers={"X-Provider": "mock"})
         usage = data.get("usage") or {}
         tokens_in, tokens_out = usage.get("prompt_tokens"), usage.get("completion_tokens")
         if tokens_in is None or tokens_out is None:
