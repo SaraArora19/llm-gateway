@@ -18,7 +18,7 @@ ADMIN_TOKEN = _required("ADMIN_TOKEN")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")  # checked when used (step 2)
 
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
-DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "llama-3.1-8b-instant")
+DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "openai/gpt-oss-20b")
 DEFAULT_MAX_TOKENS = int(os.environ.get("DEFAULT_MAX_TOKENS", "512"))
 
 KEY_PREFIX = "gw_"
