@@ -1,9 +1,22 @@
-"""Upstream LLM providers. Groq is OpenAI-compatible, so the body passes through as-is."""
+"""Upstream LLM providers. Groq is OpenAI-compatible, so the body passes through as-is.
+
+Fallback policy (complete()):
+  * timeout / transport error / 5xx / 429 -> transient: wait RETRY_BACKOFF_S, retry once,
+    then answer from the mock provider (clearly labelled, never billed).
+  * other 4xx -> the request itself is bad (or our key is): retrying can't help and the
+    mock would hide the bug, so fail fast; the caller turns it into a 502.
+Worst-case latency before the mock answers: 2 x 10s + 0.5s.
+"""
+import asyncio
+import time
+import uuid
+
 import httpx
 
 from app import config
 
 PROVIDER_TIMEOUT_S = 10.0
+RETRY_BACKOFF_S = 0.5
 
 
 class ProviderError(Exception):
@@ -40,6 +53,43 @@ async def groq_chat(client: httpx.AsyncClient, payload: dict) -> dict:
     except ValueError as e:
         # 200 with a non-JSON body (e.g. an intermediary's HTML page): treat as transient.
         raise ProviderError("groq returned a non-JSON body", resp.status_code, retryable=True) from e
+
+
+def mock_chat(payload: dict, reason: str) -> dict:
+    """OpenAI-shaped reply that cannot be mistaken for a real one."""
+    return {
+        "id": f"mock-{uuid.uuid4().hex[:12]}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": f"mock/{payload['model']}",
+        "mock": True,
+        "choices": [{
+            "index": 0,
+            "message": {
+                "role": "assistant",
+                "content": "[MOCK RESPONSE] The primary LLM provider is unavailable "
+                           f"({reason}). This is a placeholder, not model output.",
+            },
+            "finish_reason": "stop",
+        }],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+    }
+
+
+async def complete(client: httpx.AsyncClient, payload: dict) -> tuple[dict, str]:
+    """Returns (response, provider_name). Raises ProviderError only for non-retryable failures."""
+    try:
+        return await groq_chat(client, payload), "groq"
+    except ProviderError as first:
+        if not first.retryable:
+            raise
+        await asyncio.sleep(RETRY_BACKOFF_S)
+    try:
+        return await groq_chat(client, payload), "groq"
+    except ProviderError as second:
+        if not second.retryable:
+            raise
+        return mock_chat(payload, reason=str(second)), "mock"
 
 
 def _upstream_message(resp: httpx.Response) -> str:
