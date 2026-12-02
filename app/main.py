@@ -1,11 +1,14 @@
+import asyncio
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import Body, Depends, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import auth, config, db, providers
+from app import auth, budget, config, db, providers
 
 http: httpx.AsyncClient | None = None
 
@@ -85,11 +88,88 @@ def normalize_request(body: dict) -> dict:
     return payload
 
 
+def _log(model, tokens_in, tokens_out, status, http_status, started, provider) -> dict:
+    return {
+        "model": model,
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "cost_inr": budget.cost_inr(model, tokens_in, tokens_out) if provider == "groq" else 0,
+        "status": status,
+        "http_status": http_status,
+        "latency_ms": int((time.monotonic() - started) * 1000),
+        "provider": provider,
+    }
+
+
 @app.post("/v1/chat/completions")
 async def chat_completions(body: dict = Body(...), key=Depends(auth.require_virtual_key)):
     payload = normalize_request(body)
+    model = payload["model"]
+    prompt_estimate = budget.estimate_prompt_tokens(payload["messages"])
+    reserved = prompt_estimate + payload["max_tokens"]
+    started = time.monotonic()
+
+    # 1. Atomic reserve. Fails -> 429, nothing to release.
+    if await db.reserve(key["id"], reserved) is None:
+        current = await db.get_key(key["id"])
+        await db.log_only(key["id"], _log(model, 0, 0, "rejected_budget", 429, started, None))
+        raise HTTPException(429, detail={
+            "type": "budget_exceeded",
+            "message": f"request needs up to {reserved} tokens but key has "
+                       f"{max(current['token_cap'] - current['tokens_used'], 0)} of {current['token_cap']} left",
+            "token_cap": current["token_cap"],
+            "tokens_used": current["tokens_used"],
+            "tokens_requested": reserved,
+        })
+
+    # 2. From here the reservation must be settled exactly once, on every path.
+    # Defaults describe "nothing billable happened": release everything.
+    charged, tokens_in, tokens_out = 0, 0, 0
+    status, http_status, provider = "error", 500, None
     try:
         data = await providers.groq_chat(http, payload)
+        provider = "groq"
+        usage = data.get("usage") or {}
+        tokens_in, tokens_out = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        if tokens_in is None or tokens_out is None:
+            # Provider didn't report usage: charge the whole reservation (fail closed).
+            tokens_in, tokens_out = prompt_estimate, payload["max_tokens"]
+        charged = tokens_in + tokens_out
+        status, http_status = "ok", 200
+        return JSONResponse(data, headers={"X-Provider": provider})
     except providers.ProviderError as e:
+        status, http_status = "provider_error", 502
         raise HTTPException(502, detail={"type": "provider_error", "message": str(e)})
-    return JSONResponse(data, headers={"X-Provider": "groq"})
+    except asyncio.CancelledError:
+        status, http_status = "cancelled", 499
+        raise
+    finally:
+        # shield: a client disconnect must not abort the DB write that settles the budget.
+        await asyncio.shield(db.settle(
+            key["id"], charged - reserved,
+            _log(model, tokens_in, tokens_out, status, http_status, started, provider),
+        ))
+
+
+@app.get("/usage", dependencies=[Depends(auth.require_admin)])
+async def usage(key: str = Query(..., description="key id (uuid) returned by POST /admin/keys")):
+    try:
+        key_id = uuid.UUID(key)
+    except ValueError:
+        raise HTTPException(400, detail={"type": "invalid_request", "message": "key must be the key id (uuid)"})
+    row = await db.get_key(key_id)
+    if row is None:
+        raise HTTPException(404, detail={"type": "not_found", "message": "no such key"})
+    s = await db.usage_summary(key_id)
+    return {
+        "key_id": str(key_id),
+        "name": row["name"],
+        "token_cap": row["token_cap"],
+        "tokens_used": row["tokens_used"],  # includes in-flight reservations
+        "tokens_remaining": max(row["token_cap"] - row["tokens_used"], 0),
+        "total_tokens_in": s["tokens_in"],
+        "total_tokens_out": s["tokens_out"],
+        "total_cost_inr": float(s["cost_inr"]),
+        "request_count": s["request_count"],
+        "requests_by_status": await db.usage_by_status(key_id),
+    }
