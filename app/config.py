@@ -22,3 +22,15 @@ DEFAULT_MODEL = os.environ.get("DEFAULT_MODEL", "openai/gpt-oss-20b")
 DEFAULT_MAX_TOKENS = int(os.environ.get("DEFAULT_MAX_TOKENS", "512"))
 
 KEY_PREFIX = "gw_"
+
+# Added to every prompt estimate to cover the model's chat-template framing.
+PROMPT_OVERHEAD_TOKENS = int(os.environ.get("PROMPT_OVERHEAD_TOKENS", "100"))
+
+# Estimated prices, USD per 1M tokens (input, output). UNVERIFIED snapshot:
+# Groq's docs disagreed with each other on 2026-12-02; check
+# https://console.groq.com/docs/models before trusting the INR numbers.
+PRICE_USD_PER_M: dict[str, tuple[float, float]] = {
+    "openai/gpt-oss-20b": (0.075, 0.30),
+    "openai/gpt-oss-120b": (0.15, 0.60),
+}
+USD_TO_INR = float(os.environ.get("USD_TO_INR", "88.0"))  # assumption, override via env

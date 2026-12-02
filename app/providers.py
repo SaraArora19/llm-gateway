@@ -35,7 +35,11 @@ async def groq_chat(client: httpx.AsyncClient, payload: dict) -> dict:
         raise ProviderError(f"groq returned {resp.status_code}", resp.status_code, retryable=True)
     if resp.status_code >= 400:
         raise ProviderError(_upstream_message(resp), resp.status_code, retryable=False)
-    return resp.json()
+    try:
+        return resp.json()
+    except ValueError as e:
+        # 200 with a non-JSON body (e.g. an intermediary's HTML page): treat as transient.
+        raise ProviderError("groq returned a non-JSON body", resp.status_code, retryable=True) from e
 
 
 def _upstream_message(resp: httpx.Response) -> str:
