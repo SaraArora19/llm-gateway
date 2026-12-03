@@ -19,6 +19,10 @@
       <button type="button" class="tab" data-tab="logs">Request log</button>
       <button type="button" class="tab" data-tab="playground">Playground</button>
     </nav>
+    <div class="refresh" id="refresh-box">
+      <span class="refresh-status" id="refresh-status" aria-live="polite"></span>
+      <button type="button" class="btn btn-ghost btn-sm" id="refresh-toggle" aria-pressed="false">Pause</button>
+    </div>
     <button type="button" class="btn btn-ghost" id="signout">Sign out</button>
   </header>
 
@@ -39,7 +43,10 @@
     <section id="view-keys" class="view" hidden>
       <div class="view-head">
         <h2>Keys &amp; budgets</h2>
-        <button type="button" class="btn btn-ghost" id="keys-refresh">Refresh</button>
+        <div class="filters">
+          <input id="keys-search" class="search" type="search" placeholder="Search key names" aria-label="Search key names" spellcheck="false">
+          <span class="muted small" id="keys-count"></span>
+        </div>
       </div>
 
       <form class="card create-card" id="create-form" autocomplete="off">
@@ -77,12 +84,17 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Name</th><th>Prefix</th><th class="col-budget">Budget (tokens used / cap)</th><th>Created</th></tr>
+              <tr>
+                <th aria-sort="none"><button type="button" class="sort" data-table="keys" data-sort="name">Name</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="keys" data-sort="prefix">Prefix</button></th>
+                <th aria-sort="none" class="col-budget"><button type="button" class="sort" data-table="keys" data-sort="usage">Budget (tokens used / cap)</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="keys" data-sort="created_at">Created</button></th>
+              </tr>
             </thead>
             <tbody id="keys-body"></tbody>
           </table>
         </div>
-        <p class="empty" id="keys-empty" hidden>No keys yet. Create one above.</p>
+        <p class="empty" id="keys-empty" hidden></p>
       </div>
     </section>
 
@@ -92,13 +104,11 @@
         <h2>Usage &amp; spend</h2>
         <div class="filters">
           <label class="inline">Key <select id="usage-key"></select></label>
-          <label class="inline">Period
-            <select id="usage-days">
-              <option value="7">Last 7 days</option>
-              <option value="30" selected>Last 30 days</option>
-              <option value="90">Last 90 days</option>
-            </select>
-          </label>
+          <div class="seg" role="group" aria-label="Period">
+            <button type="button" class="seg-btn" id="days-7" data-days="7">7 days</button>
+            <button type="button" class="seg-btn" id="days-30" data-days="30" aria-pressed="true">30 days</button>
+            <button type="button" class="seg-btn" id="days-90" data-days="90">90 days</button>
+          </div>
         </div>
       </div>
       <div class="stats">
@@ -115,7 +125,6 @@
         <div class="card chart-card"><h3>By model</h3><div class="chart" id="chart-model"></div></div>
         <div class="card chart-card"><h3>By provider</h3><div class="chart" id="chart-provider"></div></div>
       </div>
-      <p class="form-error" id="usage-error" role="alert" hidden></p>
     </section>
 
     <!-- 4. Request log -->
@@ -135,23 +144,30 @@
               <option value="cancelled">cancelled</option>
             </select>
           </label>
-          <button type="button" class="btn btn-ghost" id="logs-refresh">Refresh</button>
+          <span class="muted small" id="logs-count" aria-live="polite"></span>
         </div>
       </div>
       <div class="card table-card">
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>Time</th><th>Key</th><th>Model</th><th>Provider</th><th>Status</th>
-                  <th class="num">Latency</th><th class="num">Tokens in / out</th><th class="num">Cost</th></tr>
+              <tr>
+                <th aria-sort="descending"><button type="button" class="sort" data-table="logs" data-sort="created_at">Time</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="logs" data-sort="key">Key</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="logs" data-sort="model">Model</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="logs" data-sort="provider">Provider</button></th>
+                <th aria-sort="none"><button type="button" class="sort" data-table="logs" data-sort="status">Status</button></th>
+                <th aria-sort="none" class="num"><button type="button" class="sort" data-table="logs" data-sort="latency">Latency</button></th>
+                <th aria-sort="none" class="num"><button type="button" class="sort" data-table="logs" data-sort="tokens">Tokens in / out</button></th>
+                <th aria-sort="none" class="num"><button type="button" class="sort" data-table="logs" data-sort="cost">Cost</button></th>
+              </tr>
             </thead>
             <tbody id="logs-body"></tbody>
           </table>
         </div>
         <p class="empty" id="logs-empty" hidden>No requests match these filters.</p>
-        <p class="muted small table-note">Showing the latest 100 requests. Prompts and replies are never stored.</p>
+        <p class="muted small table-note">Latest 100 requests matching the filters; sorting applies to these rows. Prompts and replies are never stored.</p>
       </div>
-      <p class="form-error" id="logs-error" role="alert" hidden></p>
     </section>
 
     <!-- 5. Playground -->
@@ -177,6 +193,7 @@
               <input id="play-max" type="number" min="1" max="512" step="1" value="512" required>
             </div>
           </div>
+          <p class="estimate" id="play-estimate" aria-live="polite"></p>
           <button type="submit" class="btn btn-primary" id="play-submit">Send request</button>
         </form>
 
@@ -207,5 +224,6 @@
       </div>
     </section>
   </main>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
 </body>
 </html>

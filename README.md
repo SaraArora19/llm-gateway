@@ -64,10 +64,14 @@ framework, no CDN, and no request ever leaves the gateway's own origin.
 
 | Tab | What it shows |
 |---|---|
-| Keys & budgets | Every key with a used/cap bar (accent, then amber from 70%, red from 90%). **Create key** shows the raw `gw_` key once, in a copyable box. |
-| Usage & spend | Spend (₹), requests, tokens and mock-fallback counts for 7/30/90 days, a daily spend chart and breakdowns by model and provider; filter by key. |
-| Request log | The latest 100 requests: time, key, model, provider (groq/mock), status, latency, tokens, cost; filter by key and status. Prompts and replies are never stored. |
-| Playground | Send a prompt with a virtual key and see the reply, the `X-Provider` header, tokens and remaining budget. Over budget shows the 429 clearly: to demo the block, create a key with a small cap (e.g. 300), then send twice. |
+| Keys & budgets | Every key with a used/cap bar (accent, then amber from 70%, red from 90%), name search, sortable columns. **Create key** shows the raw `gw_` key once, in a copyable box. |
+| Usage & spend | Spend (₹), requests, tokens and mock-fallback counts with a 7/30/90-day switcher, a daily spend chart and breakdowns by model and provider (hover for exact values); filter by key. |
+| Request log | The latest 100 requests: time, key, model, provider (groq/mock), status, latency, tokens, cost; filter by key and status with a live row count, sortable columns. Prompts and replies are never stored. |
+| Playground | Send a prompt with a virtual key and see the reply, the `X-Provider` header, tokens and remaining budget. As you type, it shows the estimated reservation (prompt estimate + `max_tokens`) against the key's remaining budget and warns when the request would be rejected. A 429 is shown clearly: to demo the block, create a key with a cap of ~700, then send twice. |
+
+Keys, Usage and Log auto-refresh every 10 s, but only while the browser tab is visible. Pause or resume from the top bar, which also shows when the data was last updated. Successes and errors appear as toasts.
+
+The Playground's estimate mirrors the server's default `PROMPT_OVERHEAD_TOKENS=100` and `DEFAULT_MAX_TOKENS=512`. If you change those env vars, the estimate drifts. `admin_api_check.py` checks that the two agree.
 
 Security:
 - **Token storage:** the admin token is held in a JS variable only. It is never written to localStorage, cookies or the URL, and reloading the page signs you out.

@@ -55,6 +55,19 @@ def main() -> int:
     check(r1.status_code == 200 and r2.status_code == 429, "seed: one completion (200) + one budget reject (429)",
           f"{r1.status_code}, {r2.status_code}")
 
+    # The UI's Playground estimate (app.js estimateReservation) must equal the server's
+    # reservation: ceil(code points / 4) + 4 per message + 100 overhead + min(max_tokens, 512).
+    # Multi-byte text and an emoji check that code points (not bytes / UTF-16 units) are counted.
+    est = c.post("/admin/keys", json={"name": f"check-{ts}-estimate", "token_cap": 0}, headers=A).json()
+    for prompt, max_tokens in [("Say hi in 3 words.", 512), ("नमस्ते 👋 — ça va? " * 7, 700)]:
+        r = c.post("/v1/chat/completions", headers={"Authorization": "Bearer " + est["key"]},
+                   json={"messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens})
+        ui_estimate = -(-len(prompt) // 4) + 4 + 100 + min(max_tokens, 512)
+        got = r.json().get("error", {}).get("tokens_requested")
+        check(r.status_code == 429 and got == ui_estimate,
+              f"UI reservation estimate matches the server ({ui_estimate} tokens, max_tokens={max_tokens})",
+              f"server said {got}")
+
     # --- GET /admin/keys ----------------------------------------------------
     keys = c.get("/admin/keys", headers=A).json()["keys"]
     by_id = {k["id"]: k for k in keys}
