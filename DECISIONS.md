@@ -6,6 +6,13 @@ Live: https://llm-gateway-ms3r.onrender.com · Repo: https://github.com/SaraAror
 
 A small LLM gateway in Python (FastAPI + asyncpg + Postgres on Neon, deployed on Render). Callers use gateway-issued virtual keys (`gw_...`); the Groq key lives only in server env vars. Each key has a token budget that is enforced atomically in Postgres before the provider is called. Every request is logged (key, model, tokens in/out, estimated cost in INR, status, provider, latency), and `GET /usage?key=<id>` (admin) answers "how much has key X spent?". `GET /v1/usage` lets a caller see only its own key's budget and spend, and a small admin UI (static HTML/JS served by the same service, behind the admin token) covers keys, usage, the request log and a playground. If Groq fails, the gateway retries once, then answers from a clearly labelled mock. No boilerplate was used; I built it from the brief with Claude Code (see AI-LOG.md).
 
+## Stack choices
+
+- **Provider: Groq.** I compared it with Gemini and picked Groq because its API is OpenAI-compatible, so requests and responses pass through the gateway almost unchanged, it gave me a free key quickly, and its inference is fast. (Not to be confused with xAI's Grok; this is Groq, the inference provider.) The provider is isolated in `app/providers.py`, so swapping it means changing one file.
+- **Datastore: Postgres on Neon.** I wanted real Postgres, because the budget check relies on an atomic conditional `UPDATE`, and Neon is free serverless Postgres that provides a pooled connection string, which suits a service that opens many short connections. The tradeoff is that the pooler (PgBouncer in transaction mode) forces `statement_cache_size=0` in asyncpg, which costs some speed.
+- **Language and framework: Python with FastAPI, httpx and asyncpg.** A gateway mostly waits on the network, so an async stack fits, and the code stays small enough to read in one sitting.
+- **Host: Render (Docker, free plan, Ohio).** It deploys from GitHub with secrets set in the dashboard. I chose the Ohio region so the service sits next to Neon (us-east-2), which cut the gateway overhead from 3-4 s to about 0.3 s per request. The tradeoff is that the free plan sleeps when idle.
+
 ## Moving parts and request lifecycle
 
 ```
