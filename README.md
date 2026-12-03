@@ -165,6 +165,19 @@ curl -s -X POST "$GW/admin/keys" -H "Authorization: Bearer $ADMIN_TOKEN" \
 On Windows PowerShell, call `curl.exe` (not the `curl` alias) and put the JSON
 body in a file: `-d "@body.json"`.
 
+## Test the fallback policy
+
+```bash
+python scripts/fallback_test.py      # ~1 min; add --keep to keep its keys
+```
+
+This starts a fake upstream (`scripts/fake_upstream.py`) and a separate gateway pointed at it (dummy provider key), then checks 8 cases: 500, 429, 400, a 15s hang, a flaky 503 followed by an OK, a 200 with no `usage`, a normal success, and a client that disconnects mid-request. For each it asserts:
+- the status and `X-Provider` header, and the labelled mock body where the mock answered,
+- how many times the upstream was called (retry once on 5xx/429/timeout, never on other 4xx),
+- that the budget was settled or released, plus that a reservation is held while a request is in flight.
+
+It needs `DATABASE_URL` and `ADMIN_TOKEN` (from `.env`), and deletes the `fallback-*` keys it created.
+
 ## Prove the budget is race-free
 
 ```bash
