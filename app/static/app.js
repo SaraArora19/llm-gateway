@@ -131,6 +131,13 @@
     $('new-key').hidden = true;
     $('new-key-value').textContent = '';
     $('play-key').value = '';
+    $('play-key').type = 'password';
+    $('play-key-toggle').textContent = 'Show';
+    $('play-key-hint').textContent = 'Paste a gw_ key, or create one under Keys and choose “Use in playground”.';
+    $('play-reply').textContent = '';
+    $('play-ok').hidden = true;
+    $('play-err').hidden = true;
+    $('play-idle').hidden = false;
     $('topbar').hidden = true;
     for (const v of document.querySelectorAll('.view')) v.hidden = true;
     $('view-login').hidden = false;
@@ -357,6 +364,117 @@
     },
   };
 
+  // ---------------------------------------------------------------- 5. Playground
+  // Which key row does a pasted raw key belong to? Keys created in this tab are known
+  // by id; otherwise match the 8-char prefix and refuse to guess if it's ambiguous.
+  function resolveKeyId(raw) {
+    if (createdKeys.has(raw)) return createdKeys.get(raw);
+    const matches = keysCache.filter((k) => k.prefix === raw.slice(0, 8));
+    return matches.length === 1 ? matches[0].id : null;
+  }
+
+  async function remainingText(raw) {
+    try { await refreshKeys(); } catch (e) { return 'unknown'; }
+    const id = resolveKeyId(raw);
+    const k = id && keysCache.find((x) => x.id === id);
+    if (!k) return 'unknown (key not matched uniquely)';
+    return `${fmtInt(Math.max(k.token_cap - k.tokens_used, 0))} of ${fmtInt(k.token_cap)} tokens`;
+  }
+
+  function resetPlayground() {
+    $('play-idle').hidden = true;
+    $('play-ok').hidden = true;
+    $('play-err').hidden = true;
+    $('play-err-budget').hidden = true;
+  }
+
+  function showPlayError(title, message, budget) {
+    resetPlayground();
+    $('play-err-title').textContent = title;
+    $('play-err-msg').textContent = message;
+    if (budget) {
+      $('play-err-needed').textContent = `${fmtInt(budget.tokens_requested)} tokens`;
+      $('play-err-left').textContent = `${fmtInt(Math.max(budget.token_cap - budget.tokens_used, 0))} tokens`;
+      $('play-err-used').textContent = `${fmtInt(budget.tokens_used)} / ${fmtInt(budget.token_cap)}`;
+      $('play-err-budget').hidden = false;
+    }
+    $('play-err').hidden = false;
+  }
+
+  async function onPlay(ev) {
+    ev.preventDefault();
+    const raw = $('play-key').value.trim();
+    const prompt = $('play-prompt').value;
+    const maxTokens = Number($('play-max').value);
+    const model = $('play-model').value.trim();
+    if (!raw.startsWith('gw_')) return showPlayError('Not a gateway key', 'Virtual keys start with gw_.');
+    if (!prompt.trim()) return showPlayError('Empty prompt', 'Type a prompt to send.');
+    if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 512) {
+      return showPlayError('Invalid max_tokens', 'max_tokens must be a whole number from 1 to 512.');
+    }
+    const body = { messages: [{ role: 'user', content: prompt }], max_tokens: maxTokens };
+    if (model) body.model = model;
+
+    const button = $('play-submit');
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    const started = performance.now();
+    try {
+      const { data, res } = await request('/v1/chat/completions', { method: 'POST', body, bearer: raw });
+      const provider = res.headers.get('X-Provider') || 'unknown';
+      const elapsed = Math.round(performance.now() - started);
+      resetPlayground();
+      const providerBadge = $('play-provider');
+      providerBadge.textContent = `X-Provider: ${provider}`;
+      providerBadge.className = 'badge ' + (PROVIDER_BADGE[provider] || '');
+      $('play-model-used').textContent = data.model || '';
+      $('play-latency').textContent = `${fmtInt(elapsed)} ms`;
+      const choice = data.choices && data.choices[0];
+      const content = choice && choice.message ? choice.message.content : '';
+      $('play-reply').textContent = content ||
+        '(empty reply: the model spent max_tokens on hidden reasoning; try a larger max_tokens)';
+      const u = data.usage || {};
+      $('play-tokens').textContent = data.mock
+        ? '0 (mock replies are not billed)'
+        : `${fmtInt(u.total_tokens)} (${fmtInt(u.prompt_tokens)} in · ${fmtInt(u.completion_tokens)} out)`;
+      $('play-remaining').textContent = '…';
+      $('play-ok').hidden = false;
+      $('play-remaining').textContent = await remainingText(raw);
+    } catch (e) {
+      const err = (e.body && e.body.error) || {};
+      if (e.status === 429 && err.type === 'budget_exceeded') {
+        showPlayError('Budget exceeded (429)', err.message || 'This key is over its token budget.', err);
+      } else if (e.status === 401) {
+        showPlayError('Invalid key (401)', 'The gateway did not accept this virtual key.');
+      } else if (e.status === 502) {
+        showPlayError('Provider error (502)', e.message);
+      } else if (e.status === 400) {
+        showPlayError('Bad request (400)', e.message);
+      } else {
+        showPlayError('Request failed', e.message);
+      }
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Send request';
+    }
+  }
+
+  function useLastCreatedKey() {
+    if (!lastCreated) return;
+    $('play-key').value = lastCreated.raw;
+    $('play-key-hint').textContent = `Using the key you just created: ${lastCreated.name}`;
+    switchTab('playground');
+  }
+
+  function toggleKeyVisibility() {
+    const input = $('play-key');
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    $('play-key-toggle').textContent = show ? 'Hide' : 'Show';
+  }
+
+  views.playground = { load() { $('play-prompt').focus(); } };
+
   // ---------------------------------------------------------------- wiring
   document.addEventListener('DOMContentLoaded', () => {
     $('login-form').addEventListener('submit', onLogin);
@@ -373,6 +491,9 @@
     $('logs-key').addEventListener('change', loadLogs);
     $('logs-status').addEventListener('change', loadLogs);
     $('logs-refresh').addEventListener('click', loadLogs);
+    $('play-form').addEventListener('submit', onPlay);
+    $('play-key-toggle').addEventListener('click', toggleKeyVisibility);
+    $('new-key-play').addEventListener('click', useLastCreatedKey);
     $('login-token').focus();
   });
 })();
