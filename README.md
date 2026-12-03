@@ -5,6 +5,31 @@ in Postgres, usage/spend logging, and retry → mock fallback in front of Groq's
 OpenAI-compatible chat completions API (non-streaming). Design rationale lives in
 `DECISIONS.md`.
 
+## Live deployment
+
+**https://llm-gateway-ms3r.onrender.com** (Render, Ohio; same region as the Neon DB)
+
+```bash
+curl -s https://llm-gateway-ms3r.onrender.com/health
+# {"status":"ok","db":"ok"}
+
+curl -s -i https://llm-gateway-ms3r.onrender.com/v1/chat/completions \
+  -H "Authorization: Bearer gw_YOUR_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "openai/gpt-oss-20b",
+       "messages": [{"role": "user", "content": "Say hi in 3 words."}],
+       "max_tokens": 200}'
+# HTTP/1.1 200 OK
+# x-provider: groq
+# {"id": "...", "object": "chat.completion", "model": "openai/gpt-oss-20b",
+#  "choices": [{"message": {"role": "assistant", "content": "Hello there buddy."}, ...}],
+#  "usage": {"prompt_tokens": 78, "completion_tokens": 137, "total_tokens": 215}, ...}
+```
+
+`gw_YOUR_VIRTUAL_KEY` is a placeholder: keys are issued by `POST /admin/keys`
+(admin token required, see below). The free plan sleeps when idle, so the first
+request after a quiet spell can take ~30–60s.
+
 ## Endpoints
 
 | Method | Path | Auth | Purpose |
@@ -66,7 +91,7 @@ The free plan sleeps when idle, so the first request after a while takes ~30–6
 ## Example requests
 
 ```bash
-export GW=https://<your-service>.onrender.com     # or http://127.0.0.1:8000
+export GW=https://llm-gateway-ms3r.onrender.com   # or http://127.0.0.1:8000
 export ADMIN_TOKEN=...                             # same value as on the server
 
 # 1. Issue a key (save "key" and "id": the raw key is shown only once)
