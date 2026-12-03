@@ -166,6 +166,25 @@ async def chat_completions(body: dict = Body(...), key=Depends(auth.require_virt
         ))
 
 
+@app.get("/v1/usage")
+async def own_usage(key=Depends(auth.require_virtual_key)):
+    """A caller's own budget and spend, authenticated with its gw_ key.
+
+    There is deliberately no parameter to name a key: the only key this can
+    describe is the one in the Authorization header, so key A can't read key B.
+    """
+    s = await db.usage_summary(key["id"])
+    return {
+        "id": str(key["id"]),
+        "name": key["name"],
+        "token_cap": key["token_cap"],
+        "tokens_used": key["tokens_used"],  # includes in-flight reservations
+        "tokens_remaining": max(key["token_cap"] - key["tokens_used"], 0),
+        "total_cost_inr": float(s["cost_inr"]),
+        "request_count": s["request_count"],
+    }
+
+
 @app.get("/usage", dependencies=[Depends(auth.require_admin)])
 async def usage(key: str = Query(..., description="key id (uuid) returned by POST /admin/keys")):
     try:
