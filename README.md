@@ -18,17 +18,20 @@ curl -s -i https://llm-gateway-ms3r.onrender.com/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model": "openai/gpt-oss-20b",
        "messages": [{"role": "user", "content": "Say hi in 3 words."}],
-       "max_tokens": 200}'
+       "max_tokens": 512,
+       "reasoning_effort": "low"}'
 # HTTP/1.1 200 OK
 # x-provider: groq
 # {"id": "...", "object": "chat.completion", "model": "openai/gpt-oss-20b",
-#  "choices": [{"message": {"role": "assistant", "content": "Hello there buddy."}, ...}],
-#  "usage": {"prompt_tokens": 78, "completion_tokens": 137, "total_tokens": 215}, ...}
+#  "choices": [{"message": {"role": "assistant", "content": "Hello, nice to meet you!"}, ...}],
+#  "usage": {"prompt_tokens": 78, "completion_tokens": 23, "total_tokens": 101}, ...}
 ```
 
 `gw_YOUR_VIRTUAL_KEY` is a placeholder: keys are issued by `POST /admin/keys`
 (admin token required, see below). The free plan sleeps when idle, so the first
 request after a quiet spell can take ~30–60s.
+
+Note: gpt-oss bills hidden reasoning tokens against `max_tokens` (and the budget): with a small `max_tokens` and default effort it can spend them all on reasoning and return empty content, so the examples use `max_tokens: 512` with `"reasoning_effort": "low"`.
 
 ## Endpoints
 
@@ -137,7 +140,8 @@ curl -s -i -X POST "$GW/v1/chat/completions" \
   -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   -d '{"model": "openai/gpt-oss-20b",
        "messages": [{"role": "user", "content": "Say hi in 3 words."}],
-       "max_tokens": 200}'
+       "max_tokens": 512,
+       "reasoning_effort": "low"}'
 
 # 3. How much has this key spent?
 curl -s "$GW/usage?key=$KEY_ID" -H "Authorization: Bearer $ADMIN_TOKEN"
