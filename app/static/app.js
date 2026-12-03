@@ -45,6 +45,16 @@
     year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
   const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  // Server days are UTC dates ('2026-12-03'); format them in UTC so the label never shifts a day.
+  const fmtDay = (isoDate, short = false) => new Date(isoDate + 'T00:00:00Z').toLocaleDateString(undefined,
+    short ? { month: 'short', day: 'numeric', timeZone: 'UTC' } : { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+  const STATUS_BADGE = {
+    ok: 'badge-ok', mock_fallback: 'badge-warn', rejected_budget: 'badge-bad',
+    provider_error: 'badge-bad', error: 'badge-bad', cancelled: '',
+  };
+  const PROVIDER_BADGE = { groq: 'badge-groq', mock: 'badge-mock' };
+  const badge = (text, cls) => el('span', { className: 'badge' + (cls ? ' ' + cls : ''), text });
 
   // ---------------------------------------------------------------- API
   class ApiError extends Error {
@@ -248,6 +258,105 @@
     $('new-key-value').textContent = '';  // the raw key stays only in createdKeys (this tab's memory)
   }
 
+  // ---------------------------------------------------------------- 3. Usage & spend
+  function statusCount(s, status) {
+    const row = s.by_status.find((r) => r.name === status);
+    return row ? row.requests : 0;
+  }
+
+  function renderUsage(s) {
+    const t = s.totals;
+    $('stat-cost').textContent = fmtINR(t.cost_inr);
+    $('stat-requests').textContent = fmtInt(t.requests);
+    $('stat-requests-sub').textContent =
+      `${fmtInt(statusCount(s, 'ok'))} ok · ${fmtInt(statusCount(s, 'rejected_budget'))} over budget`;
+    $('stat-tokens').textContent = fmtInt(t.tokens_in + t.tokens_out);
+    $('stat-tokens-sub').textContent = `${fmtInt(t.tokens_in)} in · ${fmtInt(t.tokens_out)} out`;
+    $('stat-mock').textContent = fmtInt(t.mock_fallbacks);
+    $('daily-range').textContent = `${fmtDay(s.from)} – ${fmtDay(s.to)} (UTC days)`;
+
+    Charts.dailyBars($('chart-daily'), s.daily, {
+      value: (d) => d.cost_inr,
+      format: fmtINR,
+      tooltip: (d) => `${fmtDay(d.day)}: ${fmtINR(d.cost_inr)} · ${fmtInt(d.requests)} requests · ${fmtInt(d.tokens)} tokens`,
+      xLabel: (d) => fmtDay(d.day, true),
+      ariaLabel: 'Daily spend in INR',
+      emptyMessage: 'No spend in this period.',
+    });
+    // Bar length by cost; if nothing cost anything (e.g. only mock or rejected), by request count.
+    const breakdown = (container, rows, what) => {
+      const byCost = rows.some((r) => r.cost_inr > 0);
+      Charts.hbars(container, rows, {
+        value: (r) => (byCost ? r.cost_inr : r.requests),
+        label: (r) => r.name,
+        valueText: (r) => `${fmtINR(r.cost_inr)} · ${fmtInt(r.requests)} req`,
+        ariaLabel: `Spend by ${what}`,
+        emptyMessage: 'No requests in this period.',
+      });
+    };
+    breakdown($('chart-model'), s.by_model, 'model');
+    breakdown($('chart-provider'), s.by_provider, 'provider');
+  }
+
+  async function loadUsage() {
+    const params = new URLSearchParams({ days: $('usage-days').value });
+    if ($('usage-key').value) params.set('key_id', $('usage-key').value);
+    showError($('usage-error'), '');
+    try {
+      renderUsage(await admin('/admin/stats?' + params));
+    } catch (e) {
+      if (e.status !== 401) showError($('usage-error'), `Could not load usage: ${e.message}`);
+    }
+  }
+
+  views.usage = {
+    async load() {
+      try { await refreshKeys(); } catch (e) { return; }
+      fillKeySelect($('usage-key'));
+      await loadUsage();
+    },
+  };
+
+  // ---------------------------------------------------------------- 4. Request log
+  function renderLogs(rows) {
+    const trs = rows.map((r) => {
+      const keyCell = td(r.key_name, 'name');
+      keyCell.title = `${r.key_name} (${r.key_prefix}…)`;
+      return el('tr', {}, [
+        td(fmtTime(r.created_at)),
+        keyCell,
+        td(r.model || '—'),
+        el('td', {}, [badge(r.provider || '—', PROVIDER_BADGE[r.provider])]),
+        el('td', {}, [badge(r.status, STATUS_BADGE[r.status])]),
+        td(`${fmtInt(r.latency_ms)} ms`, 'num'),
+        td(`${fmtInt(r.tokens_in)} / ${fmtInt(r.tokens_out)}`, 'num'),
+        td(fmtINR(r.cost_inr), 'num'),
+      ]);
+    });
+    $('logs-body').replaceChildren(...trs);
+    $('logs-empty').hidden = trs.length > 0;
+  }
+
+  async function loadLogs() {
+    const params = new URLSearchParams({ limit: '100' });
+    if ($('logs-key').value) params.set('key_id', $('logs-key').value);
+    if ($('logs-status').value) params.set('status', $('logs-status').value);
+    showError($('logs-error'), '');
+    try {
+      renderLogs((await admin('/admin/logs?' + params)).logs);
+    } catch (e) {
+      if (e.status !== 401) showError($('logs-error'), `Could not load the request log: ${e.message}`);
+    }
+  }
+
+  views.logs = {
+    async load() {
+      try { await refreshKeys(); } catch (e) { return; }
+      fillKeySelect($('logs-key'));
+      await loadLogs();
+    },
+  };
+
   // ---------------------------------------------------------------- wiring
   document.addEventListener('DOMContentLoaded', () => {
     $('login-form').addEventListener('submit', onLogin);
@@ -259,6 +368,11 @@
     $('create-form').addEventListener('submit', onCreateKey);
     $('new-key-copy').addEventListener('click', onCopyKey);
     $('new-key-dismiss').addEventListener('click', onDismissKey);
+    $('usage-key').addEventListener('change', loadUsage);
+    $('usage-days').addEventListener('change', loadUsage);
+    $('logs-key').addEventListener('change', loadLogs);
+    $('logs-status').addEventListener('change', loadLogs);
+    $('logs-refresh').addEventListener('click', loadLogs);
     $('login-token').focus();
   });
 })();

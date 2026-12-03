@@ -4,6 +4,7 @@
 * every id in index.html is unique
 * every script/stylesheet index.html references exists
 * JS files parse (`node --check`, if node is installed)
+* charts.js builds valid SVG against a DOM stub (scripts/ui_charts_test.js)
 """
 import re
 import shutil
@@ -48,6 +49,12 @@ def main() -> int:
                 failures.append(f"node --check {js.name}: {r.stderr.strip()[:300]}")
             else:
                 print(f"node --check {js.name}: ok")
+        # Exercise charts.js against a DOM stub (coordinates, empty states, text-only labels).
+        test = Path(__file__).with_name("ui_charts_test.js")
+        r = subprocess.run([node, str(test), str(STATIC / "charts.js")], capture_output=True, text=True)
+        print("charts.js runtime test:", r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr[:300])
+        if r.returncode != 0:
+            failures.append("ui_charts_test.js failed:\n" + r.stdout + r.stderr)
     else:
         print("node not found: skipped syntax check")
 
