@@ -64,6 +64,10 @@ async def main() -> int:
         for i in range(1, args.rounds + 1):
             key = await make_key(c, admin, f"race-{i}", cap)
             h = {"Authorization": "Bearer " + key["key"]}
+            # Warm two pooled connections first. Otherwise one request may have to do a
+            # fresh TCP+TLS handshake and reach a fast (remote) server only after the
+            # other has already finished, so they'd never actually overlap.
+            await asyncio.gather(c.get("/health"), c.get("/health"))
             go = asyncio.Event()
 
             async def fire():
@@ -86,6 +90,9 @@ async def main() -> int:
             if 429 in codes:
                 err = next(r for r in results if r.status_code == 429).json()["error"]
                 print(f"         429 body: {err['type']}: {err['message']}")
+            elif codes == [200, 200] and usage["tokens_used"] <= usage["token_cap"]:
+                print("         both succeeded and the cap held: the requests probably did not overlap\n"
+                      "         (check usage_logs: started = created_at - latency_ms)")
 
         print(f"\n{'all checks passed' if not failures else f'{failures} check(s) FAILED'}")
         return 1 if failures else 0
