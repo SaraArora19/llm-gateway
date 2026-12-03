@@ -8,7 +8,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app import auth, budget, config, db, providers
+from app import admin_api, auth, budget, config, db, providers
 
 http: httpx.AsyncClient | None = None
 
@@ -24,6 +24,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="llm-gateway", lifespan=lifespan)
+app.include_router(admin_api.router)  # read-only GET /admin/keys, /admin/logs, /admin/stats
 
 
 @app.exception_handler(HTTPException)
