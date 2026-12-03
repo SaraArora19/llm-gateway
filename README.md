@@ -38,6 +38,7 @@ Note: gpt-oss bills hidden reasoning tokens against `max_tokens` (and the budget
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/v1/chat/completions` | `Bearer gw_…` (virtual key) | OpenAI-style chat completion, proxied to Groq |
+| GET | `/v1/usage` | `Bearer gw_…` (virtual key) | The caller's **own** key only: id, name, token_cap, tokens_used, tokens_remaining, total_cost_inr, request_count |
 | POST | `/admin/keys` | `Bearer $ADMIN_TOKEN` | Issue a key `{name, token_cap}`; raw key shown **once** |
 | GET | `/usage?key=<key id>` | `Bearer $ADMIN_TOKEN` | Spend for a key: tokens, ₹ cost, request counts |
 | GET | `/admin/keys` | `Bearer $ADMIN_TOKEN` | All keys: id, name, prefix, token_cap, tokens_used, created_at |
@@ -147,7 +148,12 @@ curl -s -i -X POST "$GW/v1/chat/completions" \
        "max_tokens": 512,
        "reasoning_effort": "low"}'
 
-# 3. How much has this key spent?
+# 3a. A caller can check its own budget with its own key (no admin token)
+curl -s "$GW/v1/usage" -H "Authorization: Bearer $KEY"
+# {"id": "...", "name": "demo", "token_cap": 5000, "tokens_used": 101, "tokens_remaining": 4899,
+#  "total_cost_inr": 0.001122, "request_count": 1}   (78 in + 23 out at the default price table)
+
+# 3b. How much has this key spent? (admin view)
 curl -s "$GW/usage?key=$KEY_ID" -H "Authorization: Bearer $ADMIN_TOKEN"
 
 # 4. Over budget -> 429 budget_exceeded

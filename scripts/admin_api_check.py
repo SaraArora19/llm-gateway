@@ -118,6 +118,35 @@ def main() -> int:
     for params, label in [({"days": "0"}, "days=0"), ({"days": "91"}, "days=91"), ({"key_id": "x"}, "bad key_id")]:
         check(c.get("/admin/stats", params=params, headers=A).status_code == 400, f"/admin/stats {label} -> 400")
 
+    # --- GET /v1/usage (caller's own key) ------------------------------------
+    HA = {"Authorization": "Bearer " + a["key"]}
+    HB = {"Authorization": "Bearer " + b["key"]}
+    ua = c.get("/v1/usage", headers=HA)
+    ja = ua.json()
+    check(ua.status_code == 200 and set(ja) == {"id", "name", "token_cap", "tokens_used", "tokens_remaining",
+                                                 "total_cost_inr", "request_count"},
+          "/v1/usage with a valid key -> 200 with exactly the documented fields", f"{ua.status_code} {sorted(ja)}")
+    admin_view = c.get("/usage", params={"key": a["id"]}, headers=A).json()
+    check(ja.get("id") == a["id"] and ja.get("name") == hostile and ja.get("token_cap") == 5000
+          and ja.get("tokens_used") == admin_view["tokens_used"]
+          and ja.get("tokens_remaining") == 5000 - admin_view["tokens_used"]
+          and ja.get("total_cost_inr") == admin_view["total_cost_inr"]
+          and ja.get("request_count") == admin_view["request_count"],
+          "/v1/usage values match the admin /usage view of the same key", str(ja))
+    check(not any(f in ja for f in ("key", "key_hash", "prefix")), "/v1/usage exposes no key material")
+    for headers, label in [({}, "no Authorization"), ({"Authorization": "Bearer gw_notarealkey"}, "unknown gw_ key"),
+                           ({"Authorization": "Bearer " + os.environ["ADMIN_TOKEN"]}, "admin token as bearer")]:
+        r = c.get("/v1/usage", headers=headers)
+        check(r.status_code == 401 and r.json()["error"]["type"] == "unauthorized", f"/v1/usage {label} -> 401")
+    jb = c.get("/v1/usage", headers=HB).json()
+    check(jb["id"] == b["id"] and jb["token_cap"] == 0 and jb["total_cost_inr"] == 0 and jb["request_count"] == 1,
+          "key B sees only its own data", str(jb))
+    # Key A asking about key B in every way a query string could: still only A's data.
+    for params in ({"key": b["id"]}, {"key_id": b["id"]}, {"id": b["id"]}):
+        r = c.get("/v1/usage", params=params, headers=HA).json()
+        check(r.get("id") == a["id"] and r.get("name") == hostile, f"key A cannot see key B via ?{next(iter(params))}=")
+    check(c.get(f"/v1/usage/{b['id']}", headers=HA).status_code == 404, "no /v1/usage/{id} route")
+
     # --- UI -----------------------------------------------------------------
     if not args.skip_ui:
         r = c.get("/", follow_redirects=False)
