@@ -1,10 +1,10 @@
 # AI-LOG
 
-Honest summary: I with the help of claude code wrote and checked the scripts. I made the design decisions, approved a plan before any code was written, reviewed what it produced, and held back the risky steps (pushing, deleting data, using my admin token). Details are in `AI-LOG-NOTES.md`, which is the raw running log from the build.
+Honest summary: I with the help of claude code wrote and checked the scripts. I made the design decisions, approved a plan before any code was written, reviewed what it produced, and held back the risky steps (pushing, deleting data, using my admin token).
 
 ## Tools and models
 
-- **Claude Code (Opus 5.5):** wrote the service, the schema, the Dockerfile and `render.yaml`, and the check scripts (`race_test.py`, `fallback_test.py`, `admin_api_check.py`, `ui_static_check.py`). I ran them, took help from claude to scan for secrets and then merged and pushed them
+- **Claude Code (Opus 5.5):** wrote the service, the schema, the Dockerfile and `render.yaml`, and the check scripts (`race_test.py`, `fallback_test.py`, `admin_api_check.py`, `ui_static_check.py`).It ran them, scanned for secrets, and merged and pushed after I gave the go.
 - **Claude in chat (Sonnet 5.5):** I used it to check my plan by giving reasons behind my choices and to draft the UI prompts (I chose the screens, the static HTML approach, the light style and the admin-token login, and I used Claude's wording with rewording). I wrote the prompts for the build steps in my own words because I wanted to learn; when Claude's prompt for the deploy sequence failed partway, I redid that step myself.
 - **By hand:** account setup and settings in Neon, Groq, Render and GitHub; the `.env` file; looking at the UI in my own browser.
 
