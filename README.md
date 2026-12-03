@@ -37,7 +37,11 @@ request after a quiet spell can take ~30–60s.
 | POST | `/v1/chat/completions` | `Bearer gw_…` (virtual key) | OpenAI-style chat completion, proxied to Groq |
 | POST | `/admin/keys` | `Bearer $ADMIN_TOKEN` | Issue a key `{name, token_cap}`; raw key shown **once** |
 | GET | `/usage?key=<key id>` | `Bearer $ADMIN_TOKEN` | Spend for a key: tokens, ₹ cost, request counts |
+| GET | `/admin/keys` | `Bearer $ADMIN_TOKEN` | All keys: id, name, prefix, token_cap, tokens_used, created_at |
+| GET | `/admin/logs?key_id=&status=&limit=` | `Bearer $ADMIN_TOKEN` | Recent usage_logs rows (newest first, limit 1–500, default 50) |
+| GET | `/admin/stats?key_id=&days=` | `Bearer $ADMIN_TOKEN` | Totals, zero-filled daily series (UTC), breakdowns by model/provider/status (days 1–90, default 30) |
 | GET | `/health` | none | Liveness + DB reachability (503 if Postgres is down) |
+| GET | `/ui/` (and `/` → `/ui/`) | admin token, entered in the page | Admin dashboard (see below) |
 
 Responses carry `X-Provider: groq` or `X-Provider: mock`. Mock replies also have
 `"mock": true` in the body and are never billed.
@@ -48,6 +52,32 @@ Responses carry `X-Provider: groq` or `X-Provider: mock`. Mock replies also have
 | 400 | malformed body, `stream: true`, or `n != 1` |
 | 429 | `budget_exceeded`: the request's reservation doesn't fit the key's remaining tokens |
 | 502 | Groq rejected the request with a 4xx (no retry, no fallback) |
+
+## Admin UI
+
+Open **https://llm-gateway-ms3r.onrender.com/ui/** (or `http://127.0.0.1:8000/ui/`) and
+paste the `ADMIN_TOKEN`. Plain HTML/CSS/JS in `app/static/`: no build step, no
+framework, no CDN, and no request ever leaves the gateway's own origin.
+
+| Tab | What it shows |
+|---|---|
+| Keys & budgets | Every key with a used/cap bar (accent, then amber from 70%, red from 90%). **Create key** shows the raw `gw_` key once, in a copyable box. |
+| Usage & spend | Spend (₹), requests, tokens and mock-fallback counts for 7/30/90 days, a daily spend chart and breakdowns by model and provider; filter by key. |
+| Request log | The latest 100 requests: time, key, model, provider (groq/mock), status, latency, tokens, cost; filter by key and status. Prompts and replies are never stored. |
+| Playground | Send a prompt with a virtual key and see the reply, the `X-Provider` header, tokens and remaining budget. Over budget shows the 429 clearly: to demo the block, create a key with a small cap (e.g. 300), then send twice. |
+
+Security:
+- **Token storage:** the admin token is held in a JS variable only. It is never written to localStorage, cookies or the URL, and reloading the page signs you out.
+- **Rendering:** every value from the API (key names are user-supplied) goes into the page via `textContent` / `createElementNS`, never `innerHTML`.
+- **`/ui` headers:** `/ui` responses carry `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus `nosniff`, `no-referrer`, `no-store` and `X-Frame-Options: DENY`.
+- **Scope:** the headers are added by the static-files handler, so the API routes aren't wrapped by any middleware.
+
+Checks (they create `check-*` keys and spend a few hundred real tokens; delete those keys afterwards):
+
+```bash
+python scripts/admin_api_check.py --base-url "$GW"   # endpoints, validation, CSP, static-source rules
+python scripts/ui_static_check.py                     # ids used in JS exist in HTML, node --check, chart test
+```
 
 ## Configuration (env vars only)
 
