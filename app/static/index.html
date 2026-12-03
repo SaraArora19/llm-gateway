@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>LLM Gateway · Admin</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <div class="brand"><span class="brand-dot" aria-hidden="true"></span>LLM Gateway <span class="brand-sub">admin</span></div>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" class="tab" data-tab="keys">Keys &amp; budgets</button>
+      <button type="button" class="tab" data-tab="usage">Usage &amp; spend</button>
+      <button type="button" class="tab" data-tab="logs">Request log</button>
+      <button type="button" class="tab" data-tab="playground">Playground</button>
+    </nav>
+    <button type="button" class="btn btn-ghost" id="signout">Sign out</button>
+  </header>
+
+  <main>
+    <!-- 1. Login -->
+    <section id="view-login" class="view view-login">
+      <form class="card login-card" id="login-form" autocomplete="off">
+        <h1>Sign in</h1>
+        <p class="muted">Paste the gateway's <code>ADMIN_TOKEN</code>. It is kept in this tab's memory only: never stored, and gone when you reload or sign out.</p>
+        <label for="login-token">Admin token</label>
+        <input id="login-token" type="password" autocomplete="off" spellcheck="false" required>
+        <button type="submit" class="btn btn-primary" id="login-submit">Sign in</button>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <!-- 2. Keys & budgets -->
+    <section id="view-keys" class="view" hidden>
+      <div class="view-head">
+        <h2>Keys &amp; budgets</h2>
+        <button type="button" class="btn btn-ghost" id="keys-refresh">Refresh</button>
+      </div>
+
+      <form class="card create-card" id="create-form" autocomplete="off">
+        <h3>Create key</h3>
+        <div class="form-row">
+          <div class="field">
+            <label for="create-name">Name</label>
+            <input id="create-name" maxlength="100" required placeholder="e.g. demo-team">
+          </div>
+          <div class="field field-narrow">
+            <label for="create-cap">Token cap</label>
+            <input id="create-cap" type="number" min="0" step="1" required value="5000">
+          </div>
+          <button type="submit" class="btn btn-primary" id="create-submit">Create key</button>
+        </div>
+        <p class="form-error" id="create-error" role="alert" hidden></p>
+      </form>
+
+      <div class="card secret-card" id="new-key" hidden>
+        <div class="secret-head">
+          <strong>New key for <span id="new-key-name"></span></strong>
+          <span class="warn-text">Copy it now: it won't be shown again.</span>
+        </div>
+        <div class="secret-row">
+          <code class="secret" id="new-key-value"></code>
+          <button type="button" class="btn" id="new-key-copy">Copy</button>
+        </div>
+        <div class="secret-actions">
+          <button type="button" class="btn btn-ghost" id="new-key-play">Use in playground</button>
+          <button type="button" class="btn btn-ghost" id="new-key-dismiss">I've saved it, hide</button>
+        </div>
+      </div>
+
+      <div class="card table-card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Prefix</th><th class="col-budget">Budget (tokens used / cap)</th><th>Created</th></tr>
+            </thead>
+            <tbody id="keys-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="keys-empty" hidden>No keys yet. Create one above.</p>
+      </div>
+    </section>
+
+    <!-- 3. Usage & spend -->
+    <section id="view-usage" class="view" hidden>
+      <div class="view-head">
+        <h2>Usage &amp; spend</h2>
+        <div class="filters">
+          <label class="inline">Key <select id="usage-key"></select></label>
+          <label class="inline">Period
+            <select id="usage-days">
+              <option value="7">Last 7 days</option>
+              <option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="card stat"><div class="stat-label">Total spend</div><div class="stat-value" id="stat-cost">–</div><div class="stat-sub">estimated, INR</div></div>
+        <div class="card stat"><div class="stat-label">Requests</div><div class="stat-value" id="stat-requests">–</div><div class="stat-sub" id="stat-requests-sub"></div></div>
+        <div class="card stat"><div class="stat-label">Tokens</div><div class="stat-value" id="stat-tokens">–</div><div class="stat-sub" id="stat-tokens-sub"></div></div>
+        <div class="card stat"><div class="stat-label">Mock fallbacks</div><div class="stat-value" id="stat-mock">–</div><div class="stat-sub">served by the mock, not billed</div></div>
+      </div>
+      <div class="card chart-card">
+        <h3>Daily spend <span class="muted small" id="daily-range"></span></h3>
+        <div class="chart" id="chart-daily"></div>
+      </div>
+      <div class="grid-2">
+        <div class="card chart-card"><h3>By model</h3><div class="chart" id="chart-model"></div></div>
+        <div class="card chart-card"><h3>By provider</h3><div class="chart" id="chart-provider"></div></div>
+      </div>
+      <p class="form-error" id="usage-error" role="alert" hidden></p>
+    </section>
+
+    <!-- 4. Request log -->
+    <section id="view-logs" class="view" hidden>
+      <div class="view-head">
+        <h2>Request log</h2>
+        <div class="filters">
+          <label class="inline">Key <select id="logs-key"></select></label>
+          <label class="inline">Status
+            <select id="logs-status">
+              <option value="">All</option>
+              <option value="ok">ok</option>
+              <option value="mock_fallback">mock_fallback</option>
+              <option value="rejected_budget">rejected_budget</option>
+              <option value="provider_error">provider_error</option>
+              <option value="error">error</option>
+              <option value="cancelled">cancelled</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-ghost" id="logs-refresh">Refresh</button>
+        </div>
+      </div>
+      <div class="card table-card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Time</th><th>Key</th><th>Model</th><th>Provider</th><th>Status</th>
+                  <th class="num">Latency</th><th class="num">Tokens in / out</th><th class="num">Cost</th></tr>
+            </thead>
+            <tbody id="logs-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="logs-empty" hidden>No requests match these filters.</p>
+        <p class="muted small table-note">Showing the latest 100 requests. Prompts and replies are never stored.</p>
+      </div>
+      <p class="form-error" id="logs-error" role="alert" hidden></p>
+    </section>
+
+    <!-- 5. Playground -->
+    <section id="view-playground" class="view" hidden>
+      <div class="view-head"><h2>Playground</h2></div>
+      <div class="grid-play">
+        <form class="card" id="play-form" autocomplete="off">
+          <label for="play-key">Virtual key</label>
+          <div class="input-row">
+            <input id="play-key" type="password" spellcheck="false" placeholder="gw_…" required>
+            <button type="button" class="btn btn-ghost" id="play-key-toggle">Show</button>
+          </div>
+          <p class="muted small" id="play-key-hint">Paste a gw_ key, or create one under Keys and choose “Use in playground”.</p>
+          <label for="play-prompt">Prompt</label>
+          <textarea id="play-prompt" rows="5" required>Say hi in 3 words.</textarea>
+          <div class="form-row">
+            <div class="field">
+              <label for="play-model">Model</label>
+              <input id="play-model" spellcheck="false" placeholder="gateway default (openai/gpt-oss-20b)">
+            </div>
+            <div class="field field-narrow">
+              <label for="play-max">max_tokens</label>
+              <input id="play-max" type="number" min="1" max="512" step="1" value="200" required>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary" id="play-submit">Send request</button>
+        </form>
+
+        <div class="card play-result" id="play-result">
+          <p class="muted" id="play-idle">The response, provider and budget will appear here.</p>
+          <div id="play-ok" hidden>
+            <div class="result-meta">
+              <span class="badge" id="play-provider"></span>
+              <span class="muted small" id="play-model-used"></span>
+              <span class="muted small" id="play-latency"></span>
+            </div>
+            <pre class="reply" id="play-reply"></pre>
+            <dl class="kv">
+              <div><dt>Tokens used</dt><dd id="play-tokens"></dd></div>
+              <div><dt>Remaining budget</dt><dd id="play-remaining"></dd></div>
+            </dl>
+          </div>
+          <div class="alert alert-danger" id="play-err" hidden role="alert">
+            <div class="alert-title" id="play-err-title"></div>
+            <div id="play-err-msg"></div>
+            <dl class="kv" id="play-err-budget" hidden>
+              <div><dt>Needed (reservation)</dt><dd id="play-err-needed"></dd></div>
+              <div><dt>Left on key</dt><dd id="play-err-left"></dd></div>
+              <div><dt>Used / cap</dt><dd id="play-err-used"></dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

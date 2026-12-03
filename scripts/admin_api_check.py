@@ -120,7 +120,10 @@ def main() -> int:
         check(r.headers.get("x-content-type-options") == "nosniff", "X-Content-Type-Options: nosniff")
         check(r.headers.get("referrer-policy") == "no-referrer", "Referrer-Policy: no-referrer")
         check("no-store" in r.headers.get("cache-control", ""), "Cache-Control: no-store")
-        for asset, ctype in (("app.js", "javascript"), ("charts.js", "javascript"), ("styles.css", "text/css")):
+        assets = re.findall(r'(?:src|href)="([^":]+\.(js|css))"', r.text)
+        check(len(assets) >= 2, "index.html references its JS/CSS", str(assets))
+        for asset, ext in assets:
+            ctype = "javascript" if ext == "js" else "text/css"
             ra = c.get(f"/ui/{asset}")
             check(ra.status_code == 200 and ctype in ra.headers.get("content-type", "")
                   and "default-src 'none'" in ra.headers.get("content-security-policy", ""),
@@ -131,7 +134,11 @@ def main() -> int:
         banned = re.compile(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|"
                             r"localStorage|sessionStorage|document\.cookie|console\.")
         for name, src in files.items():
-            hits = sorted(set(banned.findall(src)))
+            code = src
+            if name.endswith(".js"):  # ignore comments like "never use innerHTML"
+                code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+                code = re.sub(r"(?m)^\s*//.*$|\s//\s.*$", "", code)
+            hits = sorted(set(banned.findall(code)))
             check(not hits, f"{name}: no innerHTML/eval/storage/cookies/console", ", ".join(hits))
             urls = [u for u in re.findall(r"https?://[^\s\"')]+", src) if "www.w3.org/2000/svg" not in u]
             check(not urls, f"{name}: no external URLs", ", ".join(urls))

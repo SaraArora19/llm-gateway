@@ -5,10 +5,10 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import Body, Depends, FastAPI, HTTPException, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from app import admin_api, auth, budget, config, db, providers
+from app import admin_api, auth, budget, config, db, providers, ui
 
 http: httpx.AsyncClient | None = None
 
@@ -25,6 +25,12 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="llm-gateway", lifespan=lifespan)
 app.include_router(admin_api.router)  # read-only GET /admin/keys, /admin/logs, /admin/stats
+app.mount("/ui", ui.static_app, name="ui")  # admin dashboard (static, CSP headers)
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse("/ui/")
 
 
 @app.exception_handler(HTTPException)
