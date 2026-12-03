@@ -11,6 +11,7 @@
   }
 
   function emptyState(container, message) {
+    hideTip();
     const p = document.createElement('p');
     p.className = 'empty';
     p.textContent = message;
@@ -22,8 +23,51 @@
     return s.length > n ? s.slice(0, n - 1) + '…' : s;
   }
 
-  /* Vertical bars, one per point (e.g. a day).
-   * opts: value(p) -> number, format(n) -> axis text, tooltip(p) -> string,
+  // ---------------------------------------------------------------- shared hover tooltip
+  // One absolutely-positioned <div> for every chart; lines go in via textContent and the
+  // position via CSSOM (el.style), which the page's CSP allows (no style attributes).
+  let tip = null;
+  function tipEl() {
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.className = 'chart-tip';
+      tip.hidden = true;
+      tip.setAttribute('role', 'tooltip');
+      document.body.append(tip);
+    }
+    return tip;
+  }
+  function hideTip() { if (tip) tip.hidden = true; }
+
+  function showTip(ev, lines) {
+    const t = tipEl();
+    t.replaceChildren(...lines.map((line, i) => {
+      const row = document.createElement('div');
+      if (i === 0) row.className = 'chart-tip-title';
+      row.textContent = String(line);
+      return row;
+    }));
+    t.hidden = false;
+    const pad = 14;
+    const w = t.offsetWidth || 180, h = t.offsetHeight || 60;
+    const vw = window.innerWidth || 1024, vh = window.innerHeight || 768;
+    let x = ev.clientX + pad, y = ev.clientY + pad;
+    if (x + w > vw - 8) x = ev.clientX - w - pad;
+    if (y + h > vh - 8) y = ev.clientY - h - pad;
+    t.style.left = Math.max(8, Math.min(x, vw - w - 8)) + 'px';
+    t.style.top = Math.max(8, Math.min(y, vh - h - 8)) + 'px';
+  }
+
+  // Hover target: shows `lines` while the pointer is over it; also labels it for screen readers.
+  function hover(target, lines) {
+    target.setAttribute('aria-label', lines.join(', '));
+    target.addEventListener('mouseenter', (ev) => showTip(ev, lines));
+    target.addEventListener('mousemove', (ev) => showTip(ev, lines));
+    target.addEventListener('mouseleave', hideTip);
+  }
+
+  /* Vertical bars, one per point (e.g. a day). Each column is a hover target.
+   * opts: value(p) -> number, format(n) -> axis text, tooltip(p) -> [lines],
    *       xLabel(p) -> string, ariaLabel, emptyMessage */
   function dailyBars(container, points, opts) {
     const values = points.map(opts.value);
@@ -43,13 +87,16 @@
     const step = plotW / points.length;
     const barW = Math.max(2, Math.min(28, step * 0.7));
     points.forEach((p, i) => {
+      const g = node('g', { class: 'svg-col' });
+      // Full-height transparent column so even zero days can be hovered.
+      g.append(node('rect', { x: padL + i * step, y: padT, width: step, height: plotH, class: 'svg-hit' }));
       const h = values[i] > 0 ? Math.max(2, (plotH * values[i]) / max) : 0;
-      const rect = node('rect', {
+      g.append(node('rect', {
         x: padL + i * step + (step - barW) / 2, y: padT + plotH - h,
         width: barW, height: h, rx: Math.min(3, barW / 2), class: 'svg-bar',
-      });
-      rect.append(node('title', {}, opts.tooltip(p)));
-      svg.append(rect);
+      }));
+      hover(g, opts.tooltip(p));
+      svg.append(g);
     });
 
     const labelAt = new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]);
@@ -58,11 +105,13 @@
       const x = i === 0 ? padL : i === points.length - 1 ? W - padR : padL + i * step + step / 2;
       svg.append(node('text', { x, y: H - 8, 'text-anchor': anchor, class: 'svg-axis' }, opts.xLabel(points[i])));
     }
+    hideTip();
     container.replaceChildren(svg);
   }
 
-  /* Horizontal bars, one row per item (e.g. per model).
-   * opts: value(item) -> number, label(item) -> string, valueText(item) -> string, emptyMessage */
+  /* Horizontal bars, one row per item (e.g. per model). Each row is a hover target.
+   * opts: value(item) -> number, label(item) -> string, valueText(item) -> string,
+   *       tooltip(item) -> [lines], emptyMessage */
   function hbars(container, items, opts) {
     if (!items.length) return emptyState(container, opts.emptyMessage || 'No data in this period.');
     const values = items.map(opts.value);
@@ -74,19 +123,19 @@
 
     items.forEach((item, i) => {
       const y = i * rowH;
-      const full = opts.label(item);
-      const label = node('text', { x: 0, y: y + rowH / 2 + 4, class: 'svg-label' }, truncate(full, 22));
-      label.append(node('title', {}, full));
-      svg.append(label);
-      svg.append(node('rect', { x: barX, y: y + rowH / 2 - 5, width: barMaxW, height: 10, rx: 5, class: 'svg-track' }));
+      const g = node('g', { class: 'svg-col' });
+      g.append(node('rect', { x: 0, y, width: W, height: rowH, class: 'svg-hit' }));
+      g.append(node('text', { x: 0, y: y + rowH / 2 + 4, class: 'svg-label' }, truncate(opts.label(item), 22)));
+      g.append(node('rect', { x: barX, y: y + rowH / 2 - 5, width: barMaxW, height: 10, rx: 5, class: 'svg-track' }));
       const w = values[i] > 0 ? Math.max(4, (barMaxW * values[i]) / max) : 0;
-      const bar = node('rect', { x: barX, y: y + rowH / 2 - 5, width: w, height: 10, rx: 5, class: 'svg-bar' });
-      bar.append(node('title', {}, `${full}: ${opts.valueText(item)}`));
-      svg.append(bar);
-      svg.append(node('text', { x: W, y: y + rowH / 2 + 4, 'text-anchor': 'end', class: 'svg-value' }, opts.valueText(item)));
+      g.append(node('rect', { x: barX, y: y + rowH / 2 - 5, width: w, height: 10, rx: 5, class: 'svg-bar' }));
+      g.append(node('text', { x: W, y: y + rowH / 2 + 4, 'text-anchor': 'end', class: 'svg-value' }, opts.valueText(item)));
+      hover(g, opts.tooltip(item));
+      svg.append(g);
     });
+    hideTip();
     container.replaceChildren(svg);
   }
 
-  window.Charts = Object.freeze({ dailyBars, hbars });
+  window.Charts = Object.freeze({ dailyBars, hbars, hideTip });
 })();
